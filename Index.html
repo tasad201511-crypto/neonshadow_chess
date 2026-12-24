@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="uz"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NeonShadow Chess</title>
+<style>
+:root{--l:#d9e2f2;--d:#5b6ea8;--a:#27e0ff}
+body[data-theme=green]{--l:#eeeed2;--d:#769656;--a:#b6ff5a}
+body[data-theme=wood]{--l:#f0d9b5;--d:#b58863;--a:#ffc14d}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;padding:10px;background:#0d0f1a;color:#eef;font:15px system-ui,sans-serif}
+h1{margin:4px 0 10px;text-align:center;color:var(--a);text-shadow:0 0 12px var(--a);font-size:24px}
+main{max-width:980px;margin:auto;display:flex;flex-wrap:wrap;gap:14px;justify-content:center}
+.col{width:min(94vw,520px)}.side{width:min(94vw,380px)}
+#board{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);aspect-ratio:1;container-type:inline-size;border:2px solid var(--a);box-shadow:0 0 18px var(--a)}
+.sq{position:relative;border:0;padding:0;border-radius:0;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0}
+.light{background:var(--l)}.dark{background:var(--d)}
+.sq.last{box-shadow:inset 0 0 0 100px #ffee0055}.sq.sel{box-shadow:inset 0 0 0 100px #00e5ff77}
+.sq.check{background:radial-gradient(#ff2a2a,#ff2a2a44)}
+.dot::after{content:"";position:absolute;width:28%;height:28%;border-radius:50%;background:#0006}
+.capt::after{content:"";position:absolute;inset:4%;border-radius:50%;border:4px solid #0006}
+.pc{font-size:9.5cqw;line-height:1}.pc.w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 1px 3px #000}.pc.b{color:#14151c;text-shadow:0 0 2px #fff9}
+i{position:absolute;font:bold 10px system-ui;color:#222}.rk{left:2px;top:1px}.fl{right:2px;bottom:1px}
+button,select,textarea,input{font:inherit;color:#eef;background:#1c2033;border-radius:8px;border:1px solid #3a4166;padding:7px 10px}
+button{cursor:pointer}.sq{border:0}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.row>select{flex:1;min-width:120px}
+#status{font-weight:bold;color:var(--a);min-height:22px}
+#eval{height:10px;background:#222;border-radius:5px;overflow:hidden}#bar{height:100%;background:#fff;width:50%}
+#moves{height:170px;overflow:auto;background:#151829;border-radius:8px;padding:8px;display:grid;grid-template-columns:48px 1fr 1fr;gap:3px;align-content:start}
+#moves button{padding:2px 6px}#moves button.on{border-color:var(--a)}
+#promo{display:flex;gap:8px;justify-content:center;margin:8px}#promo button{font-size:34px}
+textarea{width:100%;height:60px}
+</style></head><body>
+<h1>⚡ NeonShadow Chess ⚡</h1>
+<main>
+<div class="col">
+ <div id="top" class="row"></div>
+ <div id="board"></div>
+ <div id="promo" hidden></div>
+ <div id="bottom" class="row"></div>
+ <div id="eval"><div id="bar"></div></div><small>Material bahosi: <span id="evalText">0.0</span></small>
+</div>
+<div class="side">
+ <div id="status"></div>
+ <div class="row"><input id="nick" maxlength="16" placeholder="Taxallus (nik)"></div>
+ <div class="row"><button id="host">🌐 Xona ochish</button><input id="code" maxlength="6" size="7" placeholder="KOD"><button id="join">Ulanish</button><button id="leave">Chiqish</button></div>
+ <div id="net"></div>
+ <div class="row">
+  <select id="mode"><option value="bot">Botga qarshi</option><option value="two">2 kishilik</option></select>
+  <select id="level"></select>
+  <select id="side"><option value="w">Oq bilan</option><option value="b">Qora bilan</option></select>
+  <select id="time"><option value="0+0">Vaqtsiz</option><option value="1+0">Bullet 1</option><option value="3+2">Blitz 3+2</option><option value="5+0">Blitz 5</option><option value="10+0" selected>Rapid 10</option><option value="15+10">Rapid 15+10</option></select>
+ </div>
+ <div class="row"><button id="new">▶ Yangi o'yin</button><button id="undo">↩ Qaytarish</button><button id="hint">💡 Maslahat</button><button id="resign">🏳 Taslim</button></div>
+ <div class="row"><button id="prev">◀</button><button id="next">▶</button><button id="flip">🔃</button><button id="sound">🔊</button></div>
+ <div class="row"><select id="puzzle"><option value="">🧩 Masalalar</option></select>
+  <select id="theme"><option value="neon">Neon</option><option value="green">Yashil</option><option value="wood">Yog'och</option></select></div>
+ <div id="moves"></div>
+ <p id="stats"></p>
+ <textarea id="io" placeholder="FEN joylang yoki PGN nusxalang"></textarea>
+ <div class="row"><button id="copy">PGN nusxalash</button><button id="load">FEN yuklash</button></div>
+</div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+function Engine(){
+const FILES='abcdefgh';
+const KN=[[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]];
+const DI=[[1,1],[1,-1],[-1,1],[-1,-1]], ST=[[1,0],[-1,0],[0,1],[0,-1]], ALL=DI.concat(ST);
+const START='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const on=(f,r)=>f>=0&&f<8&&r>=0&&r<8;
+const color=p=>p===p.toUpperCase()?'w':'b';
+const other=c=>c==='w'?'b':'w';
+const name=i=>FILES[i%8]+(8-(i>>3));
+const index=s=>FILES.indexOf(s[0])+8*(8-+s[1]);
+function parse(fen){
+  const p=fen.trim().split(/\s+/),b=[];
+  for(const ch of p[0]){ if(ch==='/')continue; if(ch>='1'&&ch<='8')for(let i=0;i<+ch;i++)b.push(null); else b.push(ch); }
+  return {b,turn:p[1]||'w',castle:p[2]&&p[2]!=='-'?p[2]:'',ep:p[3]&&p[3]!=='-'?index(p[3]):-1,half:+p[4]||0,full:+p[5]||1};
+}
+function fen(s){
+  let o='';
+  for(let r=0;r<8;r++){let e=0;for(let f=0;f<8;f++){const p=s.b[r*8+f];if(!p)e++;else{if(e)o+=e;e=0;o+=p;}}if(e)o+=e;if(r<7)o+='/';}
+  return o+' '+s.turn+' '+(s.castle||'-')+' '+(s.ep<0?'-':name(s.ep))+' '+s.half+' '+s.full;
+}
+function attacked(s,sq,by){
+  const f=sq%8,r=sq>>3,b=s.b,w=by==='w';
+  const is=(x,y,t)=>on(x,y)&&b[y*8+x]===(w?t.toUpperCase():t);
+  const pr=r+(w?1:-1);
+  if(is(f-1,pr,'p')||is(f+1,pr,'p'))return true;
+  for(const [x,y] of KN) if(is(f+x,r+y,'n'))return true;
+  for(const [x,y] of ALL) if(is(f+x,r+y,'k'))return true;
+  for(const [dirs,t] of [[DI,'b'],[ST,'r']]) for(const [x,y] of dirs){
+    let a=f+x,c=r+y;
+    while(on(a,c)){const p=b[c*8+a];if(p){if(color(p)===by&&(p.toLowerCase()===t||p.toLowerCase()==='q'))return true;break;}a+=x;c+=y;}
+  }
+  return false;
+}
+const inCheck=(s,c=s.turn)=>attacked(s,s.b.indexOf(c==='w'?'K':'k'),other(c));
+function pseudo(s){
+  const out=[],b=s.b,us=s.turn;
+  const add=(from,to,extra)=>out.push(Object.assign({from,to,piece:b[from],cap:b[to]},extra));
+  for(let i=0;i<64;i++){
+    const p=b[i]; if(!p||color(p)!==us)continue;
+    const f=i%8,r=i>>3,t=p.toLowerCase();
+    if(t==='p'){
+      const d=us==='w'?-1:1,start=us==='w'?6:1,last=us==='w'?0:7;
+      const push=(to,extra)=>{ if((to>>3)===last)for(const q of 'qrbn')add(i,to,Object.assign({promo:q},extra)); else add(i,to,extra); };
+      if(on(f,r+d)&&!b[i+8*d]){ push(i+8*d); if(r===start&&!b[i+16*d])add(i,i+16*d,{double:true}); }
+      for(const x of [-1,1]){ if(!on(f+x,r+d))continue; const to=(r+d)*8+f+x;
+        if(b[to]&&color(b[to])!==us)push(to); else if(to===s.ep)add(i,to,{ep:true,cap:us==='w'?'p':'P'}); }
+    } else if(t==='n'||t==='k'){
+      for(const [x,y] of t==='n'?KN:ALL){ if(!on(f+x,r+y))continue; const to=(r+y)*8+f+x; if(!b[to]||color(b[to])!==us)add(i,to); }
+    } else {
+      for(const [x,y] of t==='b'?DI:t==='r'?ST:ALL){ let a=f+x,c=r+y;
+        while(on(a,c)){const to=c*8+a;if(!b[to])add(i,to);else{if(color(b[to])!==us)add(i,to);break;}a+=x;c+=y;} }
+    }
+  }
+  const h=us==='w'?56:0,them=other(us),K=us==='w'?'K':'k',R=us==='w'?'R':'r';
+  if(b[h+4]===K&&!attacked(s,h+4,them)){
+    if(s.castle.includes(K)&&b[h+7]===R&&!b[h+5]&&!b[h+6]&&!attacked(s,h+5,them)&&!attacked(s,h+6,them))add(h+4,h+6,{castle:'k'});
+    if(s.castle.includes(us==='w'?'Q':'q')&&b[h]===R&&!b[h+1]&&!b[h+2]&&!b[h+3]&&!attacked(s,h+3,them)&&!attacked(s,h+2,them))add(h+4,h+2,{castle:'q'});
+  }
+  return out;
+}
+function apply(s,m){
+  const b=s.b.slice(),us=s.turn;
+  b[m.to]=m.promo?(us==='w'?m.promo.toUpperCase():m.promo):m.piece; b[m.from]=null;
+  if(m.ep)b[m.to+(us==='w'?8:-8)]=null;
+  if(m.castle){const h=us==='w'?56:0,[a,z]=m.castle==='k'?[h+7,h+5]:[h,h+3];b[z]=b[a];b[a]=null;}
+  let c=s.castle;
+  const drop=x=>c=c.replace(x,'');
+  if(m.piece==='K'){drop('K');drop('Q');} if(m.piece==='k'){drop('k');drop('q');}
+  for(const [sq,x] of [[63,'K'],[56,'Q'],[7,'k'],[0,'q']]) if(m.from===sq||m.to===sq)drop(x);
+  return {b,turn:other(us),castle:c,ep:m.double?(m.from+m.to)/2:-1,half:(m.piece.toLowerCase()==='p'||m.cap)?0:s.half+1,full:s.full+(us==='b'?1:0)};
+}
+const moves=s=>pseudo(s).filter(m=>!inCheck(apply(s,m),s.turn));
+function san(s,m){
+  let o;
+  if(m.castle)o=m.castle==='k'?'O-O':'O-O-O';
+  else{
+    const t=m.piece.toUpperCase();
+    if(t==='P')o=(m.cap?FILES[m.from%8]+'x':'')+name(m.to)+(m.promo?'='+m.promo.toUpperCase():'');
+    else{
+      const same=moves(s).filter(x=>x.to===m.to&&x.piece===m.piece&&x.from!==m.from);
+      let d='';
+      if(same.length){ if(!same.some(x=>x.from%8===m.from%8))d=FILES[m.from%8]; else if(!same.some(x=>x.from>>3===m.from>>3))d=name(m.from)[1]; else d=name(m.from); }
+      o=t+d+(m.cap?'x':'')+name(m.to);
+    }
+  }
+  const n=apply(s,m);
+  if(inCheck(n))o+=moves(n).length?'+':'#';
+  return o;
+}
+const key=s=>fen(s).split(' ').slice(0,4).join(' ');
+function status(s,history){
+  if(!moves(s).length)return inCheck(s)?{over:true,winner:other(s.turn),reason:'Mot'}:{over:true,winner:null,reason:'Pat'};
+  if(s.half>=100)return {over:true,winner:null,reason:'50 yurish qoidasi'};
+  const rest=s.b.map((p,i)=>({p,i})).filter(x=>x.p&&x.p.toLowerCase()!=='k');
+  if(!rest.length||(rest.length===1&&'bn'.includes(rest[0].p.toLowerCase()))||(rest.every(x=>x.p.toLowerCase()==='b')&&new Set(rest.map(x=>(x.i%8+(x.i>>3))%2)).size===1))
+    return {over:true,winner:null,reason:'Donalar yetarli emas'};
+  if(history){const k=key(s);if(history.filter(x=>x===k).length>=3)return {over:true,winner:null,reason:'Uch marta takrorlash'};}
+  return {over:false};
+}
+// ---------- Bot ----------
+const VAL={p:100,n:320,b:330,r:500,q:900,k:0};
+function evaluate(s){ // oq foydasiga
+  let v=0,heavy=0;
+  for(const p of s.b) if(p&&'qrbn'.includes(p.toLowerCase()))heavy++;
+  for(let i=0;i<64;i++){
+    const p=s.b[i]; if(!p)continue;
+    const t=p.toLowerCase(),w=p!==t,f=i%8,r=i>>3,adv=w?7-r:r;
+    const center=7-Math.abs(2*f-7)/2-Math.abs(2*r-7)/2;
+    let x=VAL[t];
+    if(t==='p')x+=adv*(heavy<=5?14:6)+((f===3||f===4)?adv*5:0);
+    else if(t==='n'||t==='b')x+=center*8-(adv===0?15:0);
+    else if(t==='r')x+=adv===6?20:0;
+    else if(t==='q')x+=center*2;
+    else x+=heavy<=4?center*12:(adv===0?20-center*6+((f===6||f===2||f===1)?25:0):-adv*25);
+    v+=w?x:-x;
+  }
+  return v;
+}
+const MATE=100000;
+const order=ms=>ms.sort((a,b)=>score(b)-score(a));
+const score=m=>(m.cap?10*VAL[m.cap.toLowerCase()]-VAL[m.piece.toLowerCase()]+10000:0)+(m.promo?VAL[m.promo]:0);
+let stop=0;
+function quiet(s,a,b,d){
+  const e=evaluate(s)*(s.turn==='w'?1:-1);
+  if(e>=b)return b; if(e>a)a=e; if(d<=0)return a;
+  for(const m of order(pseudo(s).filter(m=>m.cap||m.promo))){
+    const n=apply(s,m); if(inCheck(n,s.turn))continue;
+    const v=-quiet(n,-b,-a,d-1);
+    if(v>=b)return b; if(v>a)a=v;
+  }
+  return a;
+}
+function search(s,depth,a,b,ply){
+  if(Date.now()>stop)throw 'time';
+  if(s.half>=100)return 0;
+  const check=inCheck(s);
+  if(depth<=0&&!check)return quiet(s,a,b,6);
+  if(ply>12)return quiet(s,a,b,6);
+  let any=false;
+  for(const m of order(pseudo(s))){
+    const n=apply(s,m); if(inCheck(n,s.turn))continue; any=true;
+    const v=-search(n,depth-1,-b,-a,ply+1);
+    if(v>=b)return b; if(v>a)a=v;
+  }
+  if(!any)return check?-MATE+ply:0;
+  return a;
+}
+function best(s,maxDepth,ms,noise=0,history=[]){
+  let list=order(moves(s)); if(!list.length)return null;
+  let result={move:list[0],score:0};
+  stop=Date.now()+ms;
+  try{
+    for(let d=1;d<=maxDepth;d++){
+      const scored=[];let a=-Infinity;
+      for(const m of list){
+        const n=apply(s,m);
+        let v=history.includes(key(n))?0:-search(n,d-1,-Infinity,noise?Infinity:-a,1);
+        scored.push({m,v}); if(v>a)a=v;
+      }
+      scored.sort((x,y)=>y.v-x.v); // barqaror saralash
+      list=scored.map(x=>x.m);
+      let pick=scored[0];
+      if(noise){let top=-Infinity;for(const x of scored){const z=x.v+Math.random()*noise;if(z>top){top=z;pick=x;}}}
+      result={move:pick.m,score:pick.v*(s.turn==='w'?1:-1),depth:d};
+      if(Math.abs(pick.v)>MATE-100)break;
+    }
+  }catch(e){if(e!=='time')throw e;}
+  return result;
+}
+return {START,parse,fen,moves,apply,san,status,inCheck,evaluate,best,key,name,color,MATE};
+}
+const E=Engine();
+const $=id=>document.getElementById(id);
+const GLYPH={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
+const LEVELS=[
+ {name:'Boshlovchi (400)',elo:400,d:1,ms:200,noise:350},
+ {name:'Havaskor (800)',elo:800,d:2,ms:500,noise:150},
+ {name:'O\'rta (1100)',elo:1100,d:3,ms:900,noise:50},
+ {name:'Kuchli (1400)',elo:1400,d:4,ms:1800,noise:0},
+ {name:'Usta (1600)',elo:1600,d:6,ms:3500,noise:0}];
+const PUZZLES=[
+ ['6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1',1,'Oxirgi qator'],
+ ['r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4',1,'Bolalar moti'],
+ ['rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2',1,'Eng tez mot'],
+ ['6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1',1,'Bo\'g\'ilgan mot'],
+ ['7k/8/6K1/8/8/8/8/Q7 w - - 0 1',1,'Farzin va shoh'],
+ ['r4rk1/5ppp/8/7Q/8/3B4/5PPP/6K1 w - - 0 1',1,'Zaif nuqtani toping']];
+let store={rating:800,win:0,loss:0,draw:0,solved:[]};
+try{Object.assign(store,JSON.parse(localStorage.getItem('neonshadow')||'{}'));}catch(e){}
+const save=()=>{try{localStorage.setItem('neonshadow',JSON.stringify(store));}catch(e){}};
+let G,sel=-1,flip=false,soundOn=true,audio,timer,gameId=0;
+
+function newGame(fenStr,puzzle=-1,online=null){
+  if(!online&&conn)leave();
+  gameId++;
+  const s=E.parse(fenStr||E.START);
+  const [min,inc]=(online?online.time:$('time').value).split('+').map(Number);
+  G={states:[s],moves:[],sans:[],keys:[E.key(s)],view:0,puzzle,
+     mode:online?'online':puzzle>=0?'puzzle':$('mode').value,human:online?online.side:puzzle>=0?s.turn:$('side').value,
+     level:+$('level').value,clock:{w:min*60000,b:min*60000},inc:inc*1000,timed:puzzle<0&&min>0,
+     over:null,helped:false,thinking:false,last:Date.now()};
+  if(G.mode==='two')G.human='w';
+  flip=G.human==='b'; sel=-1; $('promo').hidden=true;
+  render(); botTurn();
+}
+const cur=()=>G.states[G.states.length-1];
+const botToMove=()=>G.mode==='bot'&&cur().turn!==G.human&&!G.over;
+
+function beep(f,len=0.08){
+  if(!soundOn)return;
+  try{audio=audio||new AudioContext();const o=audio.createOscillator(),g=audio.createGain();
+    o.frequency.value=f;g.gain.setValueAtTime(.12,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+len);
+    o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+len);}catch(e){}
+}
+function finish(res){
+  G.over=res;
+  if(G.mode==='bot'&&!G.helped){
+    const sc=res.winner===null?0.5:res.winner===G.human?1:0;
+    const exp=1/(1+10**((LEVELS[G.level].elo-store.rating)/400));
+    store.rating=Math.max(100,Math.round(store.rating+32*(sc-exp)));
+    store[sc===1?'win':sc===0?'loss':'draw']++; save();
+  }
+  beep(880,.4);
+}
+function play(m,remote=false){
+  const s=cur();
+  if(G.timed){tick();if(G.over)return;G.clock[s.turn]+=G.inc;}
+  const n=E.apply(s,m);
+  G.sans.push(E.san(s,m));G.moves.push(m);G.states.push(n);G.keys.push(E.key(n));
+  G.view=G.moves.length;G.last=Date.now();sel=-1;$('promo').hidden=true;
+  if(G.mode==='online'&&!remote)send({t:'move',ply:G.moves.length,from:m.from,to:m.to,promo:m.promo||'',clock:G.clock[s.turn]});
+  beep(E.inCheck(n)?700:m.cap?220:420);
+  const st=E.status(n,G.keys); if(st.over)finish(st);
+  render(); botTurn();
+}
+function botTurn(){
+  if(!botToMove()||G.thinking)return;
+  G.thinking=true;render();
+  const id=gameId,len=G.moves.length;
+  setTimeout(()=>{
+    if(id!==gameId||len!==G.moves.length)return;
+    const L=LEVELS[G.level];
+    const r=E.best(cur(),L.d,G.timed?Math.min(L.ms,G.clock[cur().turn]/20):L.ms,L.noise,G.keys);
+    G.thinking=false; if(r&&!G.over){G.view=G.moves.length;play(r.move);}
+  },250);
+}
+function click(i){
+  if(G.over||G.thinking||G.view!==G.moves.length||botToMove()||(G.mode==='online'&&cur().turn!==G.human))return;
+  const s=cur(),p=s.b[i];
+  if(sel>=0){
+    const c=E.moves(s).filter(m=>m.from===sel&&m.to===i);
+    if(c.length){ if(G.mode==='puzzle')return solve(c); return c.length>1?askPromo(c):play(c[0]); }
+  }
+  sel=p&&E.color(p)===s.turn&&sel!==i?i:-1; render();
+}
+function solve(c){
+  const m=c[0],n=E.apply(cur(),m); // mot beradigan yurishni tekshirish
+  const good=c.find(x=>{const st=E.status(E.apply(cur(),x));return st.over&&st.winner!==null;});
+  if(good){ if(!store.solved.includes(G.puzzle)){store.solved.push(G.puzzle);save();} play(good); }
+  else { sel=-1; beep(150,.3); render(); $('status').textContent='❌ Noto\'g\'ri, yana urinib ko\'ring.'; }
+}
+function askPromo(c){
+  const box=$('promo');box.innerHTML='';box.hidden=false;
+  for(const m of c){const b=document.createElement('button');b.textContent=GLYPH[m.promo]+'\uFE0E';
+    b.onclick=()=>{box.hidden=true;play(m);};box.appendChild(b);}
+}
+function render(){
+  const s=G.states[G.view],bd=$('board');bd.innerHTML='';
+  const last=G.moves[G.view-1],targets=sel>=0?E.moves(s).filter(m=>m.from===sel).map(m=>m.to):[];
+  for(let k=0;k<64;k++){
+    const i=flip?63-k:k,f=i%8,r=i>>3,d=document.createElement('button');
+    d.className='sq '+((f+r)%2?'dark':'light');
+    d.setAttribute('aria-label',E.name(i));
+    if(last&&(last.from===i||last.to===i))d.classList.add('last');
+    if(sel===i)d.classList.add('sel');
+    if(targets.includes(i))d.classList.add(s.b[i]?'capt':'dot');
+    const p=s.b[i];
+    if(p){const sp=document.createElement('span');sp.className='pc '+E.color(p);sp.textContent=GLYPH[p.toLowerCase()]+'\uFE0E';d.appendChild(sp);
+      if(p.toLowerCase()==='k'&&E.color(p)===s.turn&&E.inCheck(s))d.classList.add('check');}
+    if(k%8===0)d.insertAdjacentHTML('beforeend','<i class="rk">'+(8-r)+'</i>');
+    if(k>=56)d.insertAdjacentHTML('beforeend','<i class="fl">'+'abcdefgh'[f]+'</i>');
+    d.onclick=()=>click(i);bd.appendChild(d);
+  }
+  let t;
+  if(G.over)t=G.over.winner?(G.over.winner==='w'?'Oq':'Qora')+' yutdi — '+G.over.reason:'Durang — '+G.over.reason;
+  else if(G.thinking)t='🤖 Bot o\'ylayapti…';
+  else t=(cur().turn==='w'?'Oq':'Qora')+' yuradi'+(E.inCheck(cur())?' — Shoh!':'');
+  if(G.mode==='puzzle')t=G.over?'✅ To\'g\'ri! Mot!':'🧩 '+PUZZLES[G.puzzle][2]+': 1 yurishda mot qiling';
+  $('status').textContent=t;
+  const ev=E.evaluate(s);
+  $('bar').style.width=(50+50*Math.tanh(ev/600))+'%';
+  $('evalText').textContent=(ev>0?'+':'')+(ev/100).toFixed(1);
+  const ml=$('moves');ml.innerHTML='';
+  const first=G.states[0];let off=first.turn==='b'?1:0;
+  G.sans.forEach((x,i)=>{
+    if((i+off)%2===0||i===0)ml.insertAdjacentHTML('beforeend','<b>'+(first.full+Math.floor((i+off)/2))+(i===0&&off?'...':'.')+'</b>');
+    const b=document.createElement('button');b.textContent=x;if(i+1===G.view)b.className='on';
+    b.onclick=()=>{G.view=i+1;sel=-1;render();};ml.appendChild(b);
+  });
+  ml.scrollTop=ml.scrollHeight;
+  $('stats').textContent='Reyting: '+store.rating+' · G\'alaba '+store.win+' · Mag\'lubiyat '+store.loss+' · Durang '+store.draw+' · Masala '+store.solved.length+'/'+PUZZLES.length;
+  clocks();
+}
+function clocks(){
+  const fmt=v=>{if(!G.timed)return '∞';const x=Math.ceil(Math.max(0,v)/1000);return Math.floor(x/60)+':'+String(x%60).padStart(2,'0');};
+  const top=flip?'w':'b',bot=flip?'b':'w';
+  const nm=c=>G.mode==='online'?(c===G.human?myNick():friend):G.mode==='bot'?(c===G.human?'Siz':'Bot: '+LEVELS[G.level].name):(c==='w'?'Oq':'Qora');
+  $('top').textContent=nm(top)+'  ⏱ '+fmt(G.clock[top]);
+  $('bottom').textContent=nm(bot)+'  ⏱ '+fmt(G.clock[bot]);
+}
+function tick(){
+  const now=Date.now();
+  if(G.timed&&!G.over&&G.moves.length){
+    const c=cur().turn;G.clock[c]-=now-G.last;
+    if(G.clock[c]<=0&&G.mode==='online'&&c!==G.human)G.clock[c]=0;
+    else if(G.clock[c]<=0){if(G.mode==='online')send({t:'flag'});G.clock[c]=0;finish({winner:c==='w'?'b':'w',reason:'Vaqt tugadi'});G.thinking=false;gameId++;render();}
+  }
+  G.last=now;clocks();
+}
+LEVELS.forEach((l,i)=>$('level').add(new Option(l.name,i)));$('level').value=1;
+PUZZLES.forEach((p,i)=>$('puzzle').add(new Option((i+1)+'. '+p[2],i)));
+$('new').onclick=()=>{
+  if(!conn)return newGame();
+  if(!isHost){$('net').textContent='Yangi o\'yinni xona egasi boshlaydi.';return;}
+  if(conn.open)startOnline(G.human==='w'?'b':'w');
+};
+$('puzzle').onchange=e=>{if(e.target.value!=='')newGame(PUZZLES[e.target.value][0],+e.target.value);e.target.value='';};
+$('undo').onclick=()=>{
+  if(!G.moves.length||G.over||G.mode==='puzzle'||G.mode==='online')return;
+  gameId++;G.thinking=false;G.helped=true;
+  const pop=()=>{G.states.pop();G.moves.pop();G.sans.pop();G.keys.pop();};
+  pop(); if(G.mode==='bot'&&cur().turn!==G.human&&G.moves.length)pop();
+  G.view=G.moves.length;sel=-1;render();botTurn();
+};
+$('hint').onclick=()=>{
+  if(G.over||G.thinking||botToMove()||G.mode==='online')return;
+  G.helped=true;G.view=G.moves.length;
+  const r=E.best(cur(),4,1500);sel=r.move.from;render();
+  $('status').textContent='💡 Maslahat: '+E.san(cur(),r.move);
+};
+$('flip').onclick=()=>{flip=!flip;render();};
+$('resign').onclick=()=>{if(G.over||G.mode==='puzzle')return;if(G.mode==='online')send({t:'resign'});gameId++;G.thinking=false;finish({winner:G.mode!=='two'?(G.human==='w'?'b':'w'):(cur().turn==='w'?'b':'w'),reason:'Taslim bo\'ldi'});render();};
+$('prev').onclick=()=>{if(G.view>0){G.view--;sel=-1;render();}};
+$('next').onclick=()=>{if(G.view<G.moves.length){G.view++;sel=-1;render();}};
+$('sound').onclick=e=>{soundOn=!soundOn;e.target.textContent=soundOn?'🔊':'🔇';};
+$('theme').onchange=e=>document.body.dataset.theme=e.target.value;
+$('copy').onclick=()=>{
+  const first=G.states[0];let pgn=E.fen(first)===E.START?'':'[SetUp "1"]\n[FEN "'+E.fen(first)+'"]\n\n';
+  const off=first.turn==='b'?1:0;
+  G.sans.forEach((x,i)=>{const n=first.full+Math.floor((i+off)/2);pgn+=((i+off)%2===0?n+'. ':i===0?n+'... ':'')+x+' ';});
+  $('io').value=pgn.trim();$('io').select();try{navigator.clipboard.writeText(pgn.trim());}catch(e){}
+};
+$('load').onclick=()=>{
+  const v=$('io').value.trim();
+  const rows=v.split(/\s+/)[0].split('/');
+  const ok=rows.length===8&&rows.every(r=>[...r].reduce((n,c)=>n+(/[1-8]/.test(c)?+c:/[pnbrqk]/i.test(c)?1:99),0)===8)&&(v.split(' ')[0].match(/K/g)||[]).length===1&&(v.split(' ')[0].match(/k/g)||[]).length===1;
+  if(ok)newGame(v);else $('status').textContent='FEN noto\'g\'ri';
+};
+// ---------- Onlayn o'yin (WebRTC, PeerJS) ----------
+let peer=null,conn=null,isHost=false,friend='Dost';
+const PREFIX='neonshadow-chess-';
+const clean=x=>String(x||'').trim().slice(0,16);
+function myNick(){return clean($('nick').value)||'Men';}
+const info=t=>$('net').textContent=t;
+const send=d=>{if(conn&&conn.open)conn.send(d);};
+function leave(){
+  const p=peer;peer=null;conn=null;isHost=false;
+  if(p)p.destroy();
+  info('');
+}
+function quit(){leave();newGame();}
+function startOnline(side){
+  const time=$('time').value;
+  send({t:'start',side:side==='w'?'b':'w',time,nick:myNick()});
+  newGame(null,-1,{side,time});
+}
+function onData(d){
+  if(!d||typeof d!=='object')return;
+  if(d.t==='hello'&&isHost){friend=clean(d.nick)||'Dost';info(friend+' ulandi!');startOnline($('side').value);}
+  else if(d.t==='start'&&!isHost&&(d.side==='w'||d.side==='b')&&/^\d+\+\d+$/.test(d.time)){
+    friend=clean(d.nick)||'Dost';info(friend+' bilan o\'yin boshlandi!');newGame(null,-1,{side:d.side,time:d.time});}
+  else if(G.mode!=='online'||G.over)return;
+  else if(d.t==='move'&&cur().turn!==G.human&&d.ply===G.moves.length+1){
+    const m=E.moves(cur()).find(x=>x.from===d.from&&x.to===d.to&&(x.promo||'')===d.promo);
+    if(!m)return;
+    const c=cur().turn;G.view=G.moves.length;G.last=Date.now();
+    if(G.timed&&Number.isFinite(d.clock))G.clock[c]=Math.max(1,d.clock-G.inc);
+    play(m,true);
+  }
+  else if(d.t==='resign'){finish({winner:G.human,reason:'Raqib taslim bo\'ldi'});render();}
+  else if(d.t==='flag'){const c=G.human==='w'?'b':'w';G.clock[c]=0;finish({winner:G.human,reason:'Vaqt tugadi'});render();}
+}
+function wire(c){
+  conn=c;
+  c.on('data',d=>{if(conn===c)onData(d);});
+  c.on('close',()=>{if(conn!==c)return;
+    if(G.mode==='online'&&!G.over){G.over={winner:null,reason:'aloqa uzildi'};render();}
+    info('Aloqa uzildi. Qayta o\'ynash uchun yangi xona oching.');});
+}
+function connect(code){
+  if(typeof Peer==='undefined')return info('Internet yo\'q yoki onlayn modul yuklanmadi.');
+  leave();isHost=!code;
+  const room=code||Array.from({length:6},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.random()*32|0]).join('');
+  const p=peer=isHost?new Peer(PREFIX+room):new Peer();
+  info('Ulanmoqda…');
+  p.on('open',()=>{
+    if(peer!==p)return;
+    if(isHost)return info('Xona kodi: '+room+' — do\'stingizga ayting va kuting.');
+    const c=p.connect(PREFIX+room,{reliable:true});wire(c);
+    c.on('open',()=>c.send({t:'hello',nick:myNick()}));
+  });
+  p.on('connection',c=>{
+    if(peer!==p||!isHost||(conn&&conn.open)){c.on('open',()=>c.close());return;}
+    wire(c);
+  });
+  p.on('error',e=>{if(peer===p)info(e.type==='peer-unavailable'?'Bunday xona topilmadi.':'Ulanishda xato: '+e.type);});
+}
+$('host').onclick=()=>connect('');
+$('join').onclick=()=>{const c=$('code').value.trim().toUpperCase();if(c.length===6)connect(c);else info('6 belgili kodni yozing.');};
+$('leave').onclick=quit;
+$('nick').value=clean(store.nick);
+$('nick').oninput=()=>{store.nick=clean($('nick').value);save();clocks();};
+setInterval(tick,200);
+newGame();
+</script></body></html>
